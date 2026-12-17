@@ -1,0 +1,102 @@
+<script>
+/* HanyuRoot patch: วางก่อน </body> (หลังสคริปต์เดิม) */
+(function () {
+    // 1) ตัวกรอง HSK + การเลื่อนไปยังผลค้นหา
+    if (typeof renderRadicalTree === 'function') {
+        const oldTree = renderRadicalTree;
+        renderRadicalTree = function (id) {
+            oldTree(id);
+            if (typeof renderTreeChildrenOnly === 'function') {
+                renderTreeChildrenOnly();
+            }
+        };
+    }
+
+    const styleId = 'hanyuroot-patch-style';
+    if (!document.getElementById(styleId)) {
+        const css = document.createElement('style');
+        css.id = styleId;
+        css.textContent = '.animate-branch-node.highlight-target-node{opacity:1}';
+        document.head.appendChild(css);
+    }
+
+    // 2) กด "จำได้แล้ว" หรือรีเซ็ต ไม่ให้อ่านรากศัพท์แทรก
+    if (typeof speakZh === 'function') {
+        function quiet(fn) {
+            return function () {
+                const speak = speakZh;
+                speakZh = function () {};
+                try {
+                    return fn.apply(this, arguments);
+                } finally {
+                    speakZh = speak;
+                }
+            };
+        }
+        if (typeof toggleModalCharMastered === 'function') {
+            toggleModalCharMastered = quiet(toggleModalCharMastered);
+        }
+        if (typeof confirmResetProgress === 'function') {
+            confirmResetProgress = quiet(confirmResetProgress);
+        }
+    }
+
+    // 3) จำนวนในแบนเนอร์ คำนวณจากข้อมูลจริง
+    const sparkle = document.querySelector('#subview-hub .ph-sparkle');
+    if (sparkle && sparkle.parentNode && typeof RADICAL_FAMILIES !== 'undefined' && typeof getTotalCharactersCount === 'function') {
+        const textNode = Array.from(sparkle.parentNode.childNodes).find(n => n.nodeType === Node.TEXT_NODE);
+        const label = ` คลังรากศัพท์ ${RADICAL_FAMILIES.length} หมวด • ${getTotalCharactersCount()} ตัวอักษร`;
+        if (textNode) {
+            textNode.textContent = label;
+        } else {
+            sparkle.parentNode.appendChild(document.createTextNode(label));
+        }
+    }
+
+    // 4) หมายเหตุตัวย่อที่ไม่เห็นรากของหมวด (กันเพิ่มซ้ำ)
+    const notes = {
+        '云': '雲 จึงเห็นราก 雨',
+        '电': '電 จึงเห็นราก 雨',
+        '听': '聽 จึงเห็นราก 耳',
+        '卖': '賣 จึงเห็นราก 貝'
+    };
+    const all = typeof RADICAL_FAMILIES !== 'undefined'
+        ? RADICAL_FAMILIES.flatMap(f => f.children || [])
+        : [];
+    all.forEach(c => {
+        if (!notes[c.char]) return;
+        const suffix = ` (หมายเหตุ: ตัวเต็มคือ ${notes[c.char]})`;
+        c.tip = String(c.tip || '').replace(/\s*\(หมายเหตุ: ตัวเต็มคือ [^)]+\)/g, '') + suffix;
+    });
+
+    // 5) ควิซ: สุ่มใหม่ถ้าตัวลวงมีรากเดียวกับคำตอบ
+    if (typeof generateQuizQuestions === 'function') {
+        const hidden = {
+            '想': '木目', '湖': '口月', '蝴': '口月', '喝': '日', '渴': '日',
+            '唱': '日', '清': '月', '请': '月', '情': '月', '晴': '月',
+            '睛': '月', '猜': '月', '楼': '女', '照': '日口', '路': '口',
+            '茶': '人木', '菜': '木', '药': '纟', '热': '扌', '露': '口',
+            '谢': '寸', '课': '木', '哭': '犬'
+        };
+        function isFair(q) {
+            const fam = RADICAL_FAMILIES.find(f => (f.children || []).some(c => c.char === q.speakPrompt));
+            if (!fam) return true;
+            return (q.options || []).every((opt, i) => {
+                if (i === q.correctIndex) return true;
+                const c = all.find(x => x.char === opt.label);
+                if (!c) return true;
+                const parts = `${c.char || ''}${c.radicalPart || ''}${c.otherPart || ''}${hidden[c.char] || ''}`;
+                return !parts.includes(fam.glyph) && !parts.includes(fam.altGlyph);
+            });
+        }
+        const oldQuiz = generateQuizQuestions;
+        generateQuizQuestions = function () {
+            let qs = oldQuiz();
+            for (let i = 0; i < 300 && Array.isArray(qs) && !qs.every(isFair); i++) {
+                qs = oldQuiz();
+            }
+            return qs;
+        };
+    }
+})();
+</script>
